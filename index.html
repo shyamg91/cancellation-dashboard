@@ -1,0 +1,1330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cancellation Reasons Dashboard — Fireflies.ai</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0"></script>
+<style>
+  :root {
+    --bg: #f0f2f5; --card: #fff; --text: #1a1a2e; --muted: #6b7280;
+    --accent: #4f46e5; --accent-light: #eef2ff; --border: #e5e7eb;
+    --red: #ef4444; --orange: #f59e0b; --green: #22c55e; --blue: #3b82f6;
+    --purple: #8b5cf6; --pink: #ec4899; --teal: #14b8a6; --gray: #9ca3af;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+
+  /* Header */
+  .header { background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); color: #fff; padding: 32px 40px; }
+  .header h1 { font-size: 26px; font-weight: 700; }
+  .header p { opacity: 0.85; margin-top: 4px; font-size: 14px; }
+
+  /* Layout */
+  .main { max-width: 1400px; margin: 0 auto; padding: 24px; }
+
+  /* KPI row */
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .kpi { background: var(--card); border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); text-align: center; cursor: pointer; transition: box-shadow .2s, transform .15s; border: 2px solid transparent; }
+  .kpi:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.1); transform: translateY(-2px); }
+  .kpi.active { border-color: var(--accent); background: var(--accent-light); }
+  .kpi .label { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); font-weight: 600; }
+  .kpi .value { font-size: 28px; font-weight: 800; margin: 4px 0; }
+  .kpi .sub { font-size: 12px; color: var(--muted); }
+
+  /* Cards */
+  .card { background: var(--card); border-radius: 12px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); margin-bottom: 24px; }
+  .card h2 { font-size: 16px; font-weight: 700; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
+  .card h2 .badge { background: var(--accent); color: #fff; font-size: 11px; padding: 2px 8px; border-radius: 99px; font-weight: 600; }
+
+  /* Grid layout */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+
+  /* Search & Filter bar */
+  .toolbar { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 24px; align-items: center; }
+  .search-box { flex: 1; min-width: 250px; padding: 10px 16px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; outline: none; transition: border-color .2s; }
+  .search-box:focus { border-color: var(--accent); }
+  .filter-btn { padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); font-size: 13px; cursor: pointer; font-weight: 500; transition: all .15s; }
+  .filter-btn:hover { background: var(--accent-light); border-color: var(--accent); }
+  .filter-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .clear-btn { padding: 8px 16px; border-radius: 8px; border: none; background: var(--red); color: #fff; font-size: 13px; cursor: pointer; font-weight: 500; display: none; }
+
+  /* Table */
+  .table-wrap { overflow-x: auto; max-height: 500px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead { position: sticky; top: 0; z-index: 2; }
+  th { background: #f9fafb; padding: 10px 14px; text-align: left; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); border-bottom: 2px solid var(--border); cursor: pointer; user-select: none; white-space: nowrap; }
+  th:hover { color: var(--accent); }
+  th .arrow { font-size: 10px; margin-left: 4px; }
+  td { padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  tr:hover td { background: #f9fafb; }
+  .tag { display: inline-block; padding: 2px 10px; border-radius: 99px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .tag-price { background: #fef2f2; color: #dc2626; }
+  .tag-needed { background: #eff6ff; color: #2563eb; }
+  .tag-junk { background: #f3f4f6; color: #6b7280; }
+  .tag-competitor { background: #fff7ed; color: #ea580c; }
+  .tag-product { background: #f5f3ff; color: #7c3aed; }
+  .tag-company { background: #ecfdf5; color: #16a34a; }
+  .tag-billing { background: #fefce8; color: #ca8a04; }
+  .tag-other { background: #f0fdfa; color: #0d9488; }
+
+  /* Competitor bars */
+  .comp-row { display: flex; align-items: center; margin: 6px 0; }
+  .comp-name { width: 140px; font-size: 13px; font-weight: 600; flex-shrink: 0; }
+  .comp-bar-bg { flex: 1; height: 28px; background: #f3f4f6; border-radius: 6px; overflow: hidden; position: relative; }
+  .comp-bar-fill { height: 100%; border-radius: 6px; display: flex; align-items: center; padding-left: 10px; color: #fff; font-size: 12px; font-weight: 700; transition: width .5s ease; }
+  .comp-count { margin-left: 10px; font-size: 13px; font-weight: 600; color: var(--muted); min-width: 30px; }
+
+  /* Export */
+  .export-bar { display: flex; gap: 8px; justify-content: flex-end; margin-bottom: 16px; }
+  .export-btn { padding: 8px 18px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); font-size: 13px; cursor: pointer; font-weight: 500; }
+  .export-btn:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  /* Summary sentences */
+  .summary-list { list-style: none; }
+  .summary-list li { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+  .summary-list li:last-child { border: none; }
+  .summary-list .num { font-weight: 700; color: var(--accent); }
+
+  /* Chart container */
+  .chart-container { position: relative; height: 350px; }
+  .chart-container-sm { position: relative; height: 300px; }
+
+  /* Footer */
+  .footer { text-align: center; padding: 32px; color: var(--muted); font-size: 12px; }
+
+  /* Animations */
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  .card, .kpi { animation: fadeIn .3s ease; }
+
+  /* Section headers */
+  .section-header { font-size: 20px; font-weight: 800; margin: 36px 0 18px; padding-bottom: 10px; border-bottom: 2px solid var(--border); display: flex; align-items: center; gap: 10px; }
+  .section-icon { font-size: 22px; }
+
+  /* Competitor deep-dive */
+  .comp-card { border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 12px; transition: box-shadow .2s; }
+  .comp-card:hover { box-shadow: 0 2px 10px rgba(0,0,0,0.07); }
+  .comp-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .comp-card-name { font-size: 15px; font-weight: 700; }
+  .comp-card-count { background: var(--accent-light); color: var(--accent); font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 99px; }
+  .comp-card-type { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .3px; margin-bottom: 6px; }
+  .comp-card-quotes { font-size: 13px; color: #555; }
+  .comp-card-quotes li { margin: 4px 0; padding-left: 12px; border-left: 3px solid var(--border); }
+  .comp-threat { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; }
+  .threat-high { background: #fef2f2; color: #dc2626; }
+  .threat-med { background: #fff7ed; color: #ea580c; }
+  .threat-low { background: #ecfdf5; color: #16a34a; }
+
+  /* Theme cards */
+  .theme-card { border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 14px; border-left: 4px solid var(--accent); }
+  .theme-card h3 { font-size: 14px; font-weight: 700; margin-bottom: 6px; }
+  .theme-card .theme-count { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .theme-card p { font-size: 13px; color: #444; margin-top: 6px; line-height: 1.6; }
+  .theme-card .theme-evidence { font-size: 12px; color: var(--muted); margin-top: 8px; font-style: italic; }
+  .theme-card .theme-action { margin-top: 8px; padding: 8px 12px; background: var(--accent-light); border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--accent); }
+
+  /* Language grid */
+  .lang-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  .lang-chip { background: #f9fafb; border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; text-align: center; }
+  .lang-chip .lang-name { font-size: 13px; font-weight: 700; }
+  .lang-chip .lang-mentions { font-size: 11px; color: var(--muted); }
+
+  /* Sentiment bar */
+  .sent-bar { display: flex; border-radius: 8px; overflow: hidden; height: 32px; margin: 12px 0; }
+  .sent-segment { display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; transition: width .5s ease; }
+
+  /* Recommendation cards */
+  .rec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .rec-card { border: 1px solid var(--border); border-radius: 10px; padding: 20px; position: relative; }
+  .rec-card h3 { font-size: 14px; font-weight: 700; margin-bottom: 6px; }
+  .rec-card p { font-size: 13px; color: #555; line-height: 1.6; }
+  .rec-impact { position: absolute; top: 14px; right: 14px; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 4px; }
+  .impact-high { background: #dcfce7; color: #16a34a; }
+  .impact-med { background: #fef9c3; color: #ca8a04; }
+  .rec-metric { margin-top: 10px; font-size: 12px; font-weight: 600; color: var(--accent); }
+
+  /* Quote callout */
+  .quote-callout { background: #fffbeb; border-left: 4px solid #f59e0b; padding: 14px 18px; border-radius: 0 8px 8px 0; margin: 10px 0; font-size: 13px; font-style: italic; color: #555; }
+  .quote-callout .quote-attr { font-style: normal; font-weight: 600; color: var(--muted); font-size: 11px; margin-top: 4px; }
+
+  /* Grid-3 */
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  @media (max-width: 1100px) { .grid-3 { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 700px) { .grid-3 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Cancellation Reasons Dashboard</h1>
+  <p>Fireflies.ai &bull; March 30, 2026 &bull; Click any category to filter &bull; Search to find specific responses</p>
+</div>
+
+<div class="main">
+
+  <!-- KPIs -->
+  <div class="kpis" id="kpis"></div>
+
+  <!-- Toolbar -->
+  <div class="toolbar">
+    <input class="search-box" id="searchBox" type="text" placeholder="Search responses... (e.g. &quot;gemini&quot;, &quot;expensive&quot;, &quot;integration&quot;)">
+    <button class="clear-btn" id="clearBtn" onclick="clearFilters()">Clear Filters</button>
+    <span id="resultCount" style="font-size:13px;color:var(--muted);font-weight:600;"></span>
+  </div>
+
+  <!-- Charts row -->
+  <div class="grid-2">
+    <div class="card">
+      <h2>By Category <span class="badge" id="chartBadge">all</span></h2>
+      <div class="chart-container"><canvas id="barChart"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Theme Breakdown</h2>
+      <div class="chart-container"><canvas id="doughnutChart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <!-- Competitors -->
+    <div class="card">
+      <h2>Named Competitors</h2>
+      <div id="compBars"></div>
+    </div>
+    <!-- Sentiment -->
+    <div class="card">
+      <h2>Sentiment Distribution</h2>
+      <div id="sentBar"></div>
+      <div class="chart-container-sm"><canvas id="sentChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════ -->
+  <!-- COMPETITOR DEEP DIVE -->
+  <!-- ═══════════════════════════════════════════════ -->
+  <div class="section-header"><span class="section-icon">&#9876;</span> Competitor Deep Dive</div>
+
+  <div class="grid-3" id="compCards">
+    <!-- Google Gemini -->
+    <div class="comp-card" style="border-left: 4px solid #4285F4;">
+      <div class="comp-card-header">
+        <span class="comp-card-name">Google Gemini / Workspace</span>
+        <span class="comp-card-count">~12 mentions</span>
+      </div>
+      <div class="comp-card-type">Platform bundled &bull; <span class="comp-threat threat-high">HIGH THREAT</span></div>
+      <ul class="comp-card-quotes">
+        <li>"Google includes this for free now."</li>
+        <li>"I am already paying Gemini with my google account so it makes sense to use it"</li>
+        <li>"gemini is built into our google workspace"</li>
+        <li>"We have switched to Gemini notetaker"</li>
+      </ul>
+      <p style="font-size:12px;color:var(--muted);margin-top:10px"><strong>Why it matters:</strong> Zero-cost, zero-setup for Google Workspace orgs. Users don't evaluate — they just use what's already there. This is the "good enough for free" threat.</p>
+    </div>
+
+    <!-- Granola -->
+    <div class="comp-card" style="border-left: 4px solid #22c55e;">
+      <div class="comp-card-header">
+        <span class="comp-card-name">Granola AI</span>
+        <span class="comp-card-count">~6 mentions</span>
+      </div>
+      <div class="comp-card-type">Direct competitor &bull; <span class="comp-threat threat-high">HIGH THREAT</span></div>
+      <ul class="comp-card-quotes">
+        <li>"I like the simplicity of granola.ai"</li>
+        <li>"Too much spam and no silent background note taker like granola"</li>
+        <li>"Going with Granola"</li>
+      </ul>
+      <p style="font-size:12px;color:var(--muted);margin-top:10px"><strong>Why it matters:</strong> Granola's key differentiator is <strong>no bot joining meetings</strong> — it records silently in the background. Multiple users specifically cite this as why they're switching.</p>
+    </div>
+
+    <!-- Fathom -->
+    <div class="comp-card" style="border-left: 4px solid #8b5cf6;">
+      <div class="comp-card-header">
+        <span class="comp-card-name">Fathom</span>
+        <span class="comp-card-count">~5 mentions</span>
+      </div>
+      <div class="comp-card-type">Free tier competitor &bull; <span class="comp-threat threat-med">MEDIUM THREAT</span></div>
+      <ul class="comp-card-quotes">
+        <li>"Fathom is free."</li>
+        <li>"can use free version of FATHOM to get better notes"</li>
+        <li>"I already use Fathom AI"</li>
+      </ul>
+      <p style="font-size:12px;color:var(--muted);margin-top:10px"><strong>Why it matters:</strong> Fathom's generous free tier undercuts Fireflies' paid plans. Users see it as "same quality, zero cost."</p>
+    </div>
+
+    <!-- PLAUD -->
+    <div class="comp-card" style="border-left: 4px solid #f59e0b;">
+      <div class="comp-card-header">
+        <span class="comp-card-name">PLAUD AI</span>
+        <span class="comp-card-count">~4 mentions</span>
+      </div>
+      <div class="comp-card-type">Hardware + software &bull; <span class="comp-threat threat-med">MEDIUM THREAT</span></div>
+      <ul class="comp-card-quotes">
+        <li>"I bought Plaud Pro."</li>
+        <li>"Our team has switched to PLAUD AI...combine transcripts with action plans"</li>
+      </ul>
+      <p style="font-size:12px;color:var(--muted);margin-top:10px"><strong>Why it matters:</strong> PLAUD offers a hardware device + software combo that works for in-person meetings — a gap Fireflies can't easily fill for mobile/in-person use cases.</p>
+    </div>
+
+    <!-- Otter -->
+    <div class="comp-card" style="border-left: 4px solid #ec4899;">
+      <div class="comp-card-header">
+        <span class="comp-card-name">Otter.ai</span>
+        <span class="comp-card-count">~3 mentions</span>
+      </div>
+      <div class="comp-card-type">Direct competitor &bull; <span class="comp-threat threat-med">MEDIUM THREAT</span></div>
+      <ul class="comp-card-quotes">
+        <li>"Went with Otter"</li>
+        <li>"transcripts worse than otter"</li>
+      </ul>
+      <p style="font-size:12px;color:var(--muted);margin-top:10px"><strong>Why it matters:</strong> Some users perceive Otter's transcript accuracy as superior. Transcript quality is a direct competitive battleground.</p>
+    </div>
+
+    <!-- Zoom / Teams / Copilot -->
+    <div class="comp-card" style="border-left: 4px solid #0ea5e9;">
+      <div class="comp-card-header">
+        <span class="comp-card-name">Zoom AI / Teams / Copilot</span>
+        <span class="comp-card-count">~6 mentions</span>
+      </div>
+      <div class="comp-card-type">Platform bundled &bull; <span class="comp-threat threat-high">HIGH THREAT</span></div>
+      <ul class="comp-card-quotes">
+        <li>"Zoom is providing a lot of the same functionality."</li>
+        <li>"We are utilizing Teams as a company"</li>
+        <li>"used zoom ai + claude as already supported by my company"</li>
+        <li>"zoom is cheaper"</li>
+      </ul>
+      <p style="font-size:12px;color:var(--muted);margin-top:10px"><strong>Why it matters:</strong> Zoom and Teams are adding native AI note-taking. Like Gemini, these are "already paid for" — zero marginal cost for existing customers.</p>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h2>Competitive Landscape Summary</h2>
+    <div class="chart-container-sm"><canvas id="compTypeChart"></canvas></div>
+    <p style="font-size:13px;color:var(--muted);margin-top:12px">
+      <strong>Key takeaway:</strong> ~60% of competitor mentions are <strong>platform-bundled tools</strong> (Gemini, Zoom AI, Teams Copilot) — free and embedded in tools users already pay for. This is the biggest structural threat. The remaining ~40% are <strong>direct competitors</strong> winning on specific features: Granola (silent recording), Fathom (free tier), PLAUD (hardware).
+    </p>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════ -->
+  <!-- FEEDBACK THEMES -->
+  <!-- ═══════════════════════════════════════════════ -->
+  <div class="section-header"><span class="section-icon">&#9733;</span> Recurring Feedback Themes</div>
+
+  <div class="theme-card" style="border-left-color: #ef4444;">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h3>1. "Too Expensive for What I Get" — Price-Value Mismatch</h3>
+      <span class="theme-count">~107 responses (22%)</span>
+    </div>
+    <p>This is not just "it costs too much" — users repeatedly frame it as a <strong>value equation</strong>. The cost isn't justified by their usage volume. Many say they'd pay less for fewer features, or that free tools now cover their needs.</p>
+    <div class="quote-callout">"I have Ganola free service and that's enough for me $29 a month is overpriced for this service."<div class="quote-attr">— Cancellation response</div></div>
+    <div class="quote-callout">"too expensive for how little I use it" / "Its too expensive, I only use it 3-4 times a month"<div class="quote-attr">— Multiple similar responses</div></div>
+    <div class="quote-callout">"The storage upgrade paywall makes the product essentially unusable, the price of an unusable product is 0."<div class="quote-attr">— Cancellation response</div></div>
+    <p style="margin-top:8px"><strong>Sub-patterns:</strong></p>
+    <ul style="font-size:13px;margin-left:18px;margin-top:4px;color:#555">
+      <li><strong>Students / individuals</strong> — "I am a student", "I'm a student with no money" — no affordable tier exists for them</li>
+      <li><strong>Regional pricing gap</strong> — "Very expensive for Brazilians", "Should have been country specific pricing for IN", "Caro", "está caro"</li>
+      <li><strong>Annual billing surprise</strong> — "I chose monthly billing and you charged me the whole year" — billing UX causes anger</li>
+      <li><strong>Usage-cost mismatch</strong> — "I only need it occasionally", "slow work and not enough meetings to justify cost"</li>
+    </ul>
+    <div class="theme-action">Recommendation: Introduce a pay-per-meeting or lightweight tier ($5-9/mo) for low-volume users. Add regional pricing. Fix billing flow to prevent annual surprise charges.</div>
+  </div>
+
+  <div class="theme-card" style="border-left-color: #3b82f6;">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h3>2. "Built-In Tools Are Good Enough" — Platform Commoditization</h3>
+      <span class="theme-count">~25 responses</span>
+    </div>
+    <p>Users aren't choosing a competitor — they're choosing <strong>the tool they already have</strong>. Google Workspace, Zoom, and Teams now include AI note-taking. Fireflies needs to justify its cost above these free bundled options.</p>
+    <div class="quote-callout">"Google suite includes a note taker for free" / "features are now outdated for what is now free"<div class="quote-attr">— Multiple responses</div></div>
+    <div class="quote-callout">"Zoom is providing a lot of the same functionality. I already pay for their pro service. Hard to justify both."<div class="quote-attr">— Cancellation response</div></div>
+    <div class="theme-action">Recommendation: Position Fireflies on cross-platform support (works across Zoom + Meet + Teams), deeper integrations (CRM, PM tools), and superior AI analysis — things bundled tools don't do well.</div>
+  </div>
+
+  <div class="theme-card" style="border-left-color: #8b5cf6;">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h3>3. "The Bot Joining Meetings Is Awkward" — Visible Agent Friction</h3>
+      <span class="theme-count">~8 responses</span>
+    </div>
+    <p>A distinct cluster of users dislike the visible bot joining calls. They find it unprofessional, and their meeting participants object. Granola's silent, background approach is explicitly cited as superior.</p>
+    <div class="quote-callout">"Too expensive & didn't like how the bot would be in the meeting too"<div class="quote-attr">— Cancellation response</div></div>
+    <div class="quote-callout">"not interested in a bot joining my calls. but I still want it to record."<div class="quote-attr">— Cancellation response</div></div>
+    <div class="quote-callout">"people in my meetings keep getting unsolicited messages from Fireflies. I don't like that."<div class="quote-attr">— Cancellation response</div></div>
+    <div class="theme-action">Recommendation: Prioritize desktop-native silent recording (no bot). This is Granola's #1 differentiator and a growing user expectation. Also stop sending unsolicited messages to meeting participants.</div>
+  </div>
+
+  <div class="theme-card" style="border-left-color: #f59e0b;">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h3>4. Non-English Transcription Quality Failing Users</h3>
+      <span class="theme-count">~18 responses</span>
+    </div>
+    <p>Transcription quality in non-English languages is a consistent pain point. Users in at least <strong>14 different languages</strong> report poor accuracy, killing retention in international markets.</p>
+    <div id="langGrid" class="lang-grid" style="margin-top:12px"></div>
+    <div class="quote-callout" style="margin-top:14px">"the transcript was not well translated from a german and swiss german conversation, things got picked up not correctly"<div class="quote-attr">— Cancellation response</div></div>
+    <div class="quote-callout">"Bilingual meetings are clumsy" / "Ständig ein Mix aus Deutsch und Englisch. Das macht so keinen Sinn."<div class="quote-attr">— Multiple responses about language mixing</div></div>
+    <div class="theme-action">Recommendation: Invest in multilingual model quality, especially for German, Portuguese, French, Hebrew, Dutch. Add better bilingual/code-switching support — many business meetings mix languages.</div>
+  </div>
+
+  <div class="theme-card" style="border-left-color: #eab308;">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h3>5. Billing Trust Erosion</h3>
+      <span class="theme-count">~20 responses</span>
+    </div>
+    <p>Users describe billing practices with words like <strong>"sketchy"</strong>, <strong>"misleading"</strong>, <strong>"dark pattern"</strong>, and <strong>"bs"</strong>. The annual vs. monthly confusion is generating refund requests and brand damage.</p>
+    <div class="quote-callout">"I chose monthly billing and you charged me the whole year...total bs and misleading"<div class="quote-attr">— Cancellation response</div></div>
+    <div class="quote-callout">"Sketchy billing practices" / "Why is this not under billing? Sketchy"<div class="quote-attr">— Multiple responses</div></div>
+    <div class="quote-callout">"on top of that you once tried to bill me and removed that transaction - dark pattern"<div class="quote-attr">— Cancellation response</div></div>
+    <div class="quote-callout">"I was charged for a package I didn't select and don't appreciate the business model to try to capture users."<div class="quote-attr">— Cancellation response</div></div>
+    <div class="theme-action">Recommendation: Audit the billing/checkout UX. Make annual vs. monthly crystal clear. Add pre-charge confirmation emails. These complaints generate chargeback risk and damage word-of-mouth.</div>
+  </div>
+
+  <div class="theme-card" style="border-left-color: #22c55e;">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h3>6. Company Security & Compliance Blocks</h3>
+      <span class="theme-count">~15 responses</span>
+    </div>
+    <p>Users want to use Fireflies but <strong>their organization won't allow it</strong>. Security teams, compliance departments, and IT policies block adoption. This is lost enterprise revenue.</p>
+    <div class="quote-callout">"3rd party no longer allowed at company" / "Not approved by the Security team." / "not allowed according to company regulations"<div class="quote-attr">— Multiple responses</div></div>
+    <div class="quote-callout">"I work with German clients who told me your solution is not safe enough for them"<div class="quote-attr">— Cancellation response</div></div>
+    <div class="quote-callout">"program not approved by my investment advisor's compliance department"<div class="quote-attr">— Cancellation response</div></div>
+    <div class="theme-action">Recommendation: Invest in SOC 2 Type II, ISO 27001, GDPR compliance badges. Create a "security whitepaper" for procurement teams. Offer on-prem or data residency options for enterprise.</div>
+  </div>
+
+  <div class="theme-card" style="border-left-color: #ec4899;">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h3>7. UX Complexity & Onboarding Friction</h3>
+      <span class="theme-count">~15 responses</span>
+    </div>
+    <p>Users find Fireflies hard to set up, hard to navigate, and overwhelming. Several abandoned the product before getting value from it.</p>
+    <div class="quote-callout">"It took far too long to get started. I needed to set things up quickly for voice recording an in person client meeting and unfortunately there were too many steps to just jump straight in."<div class="quote-attr">— Cancellation response</div></div>
+    <div class="quote-callout">"Too much tabs, don't know where to start in a rush"<div class="quote-attr">— Cancellation response</div></div>
+    <div class="quote-callout">"Hard to manage, I never was able to use it"<div class="quote-attr">— Cancellation response</div></div>
+    <div class="theme-action">Recommendation: Simplify first-run experience. Reduce steps to first successful recording. Consider a "quick start" mode that auto-configures for the user's platform.</div>
+  </div>
+
+  <div class="theme-card" style="border-left-color: #14b8a6;">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h3>8. "I'll Be Back" — Temporarily Churned, Saveable Users</h3>
+      <span class="theme-count">~30 responses</span>
+    </div>
+    <p>A meaningful segment signals they <strong>liked the product</strong> but can't justify it right now. These include project-based users, people between jobs, seasonal users, and budget-constrained fans.</p>
+    <div class="quote-callout">"A brilliant app – I'll be back." / "Really cool and helpful but I can't afford it yet."<div class="quote-attr">— Positive churners</div></div>
+    <div class="quote-callout">"Not using at the moment, will probably be back later" / "Too expensive for us right now, maybe later"<div class="quote-attr">— Paused intent</div></div>
+    <div class="quote-callout">"Nothing wrong, we love the app, we're just cutting some costs."<div class="quote-attr">— Budget-driven churn</div></div>
+    <div class="theme-action">Recommendation: Offer a "pause subscription" option (1-3 months) instead of forcing cancellation. Send win-back emails at 30/60/90 days with a discount. These users have high reactivation potential.</div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════ -->
+  <!-- STRATEGIC RECOMMENDATIONS -->
+  <!-- ═══════════════════════════════════════════════ -->
+  <div class="section-header"><span class="section-icon">&#9881;</span> Strategic Recommendations</div>
+
+  <div class="rec-grid">
+    <div class="rec-card">
+      <span class="rec-impact impact-high">HIGH IMPACT</span>
+      <h3>Launch a Lightweight / Pay-Per-Use Tier</h3>
+      <p>~22% of churners cite price, and many say "too expensive for how little I use." A $5-9/mo tier with limited meetings or a pay-per-transcript model could retain low-volume users who currently have no option between free and $18+/mo.</p>
+      <div class="rec-metric">Estimated recoverable: 15-25% of price-driven churn</div>
+    </div>
+    <div class="rec-card">
+      <span class="rec-impact impact-high">HIGH IMPACT</span>
+      <h3>Ship Silent/Background Recording</h3>
+      <p>The bot-joining-meetings pattern is a growing competitive disadvantage. Granola and native platform tools don't require a visible agent. Desktop-native recording would close this gap and remove a top objection in sales calls.</p>
+      <div class="rec-metric">Addresses: competitor loss to Granola + bot objections</div>
+    </div>
+    <div class="rec-card">
+      <span class="rec-impact impact-high">HIGH IMPACT</span>
+      <h3>Add Subscription Pause Option</h3>
+      <p>~30 users signal "I'll be back" or are temporarily not using it. A pause option (1-3 months) prevents permanent churn and keeps the account warm for reactivation.</p>
+      <div class="rec-metric">Estimated recoverable: 50-70% of "temporarily churned" users</div>
+    </div>
+    <div class="rec-card">
+      <span class="rec-impact impact-med">MEDIUM IMPACT</span>
+      <h3>Fix Billing / Checkout UX</h3>
+      <p>Annual vs. monthly confusion generates refund requests, chargebacks, and negative word-of-mouth. Add pre-charge email confirmations, clearer plan selection, and make cancellation easy (users call it "hard to cancel").</p>
+      <div class="rec-metric">Reduces: billing-driven churn + brand damage</div>
+    </div>
+    <div class="rec-card">
+      <span class="rec-impact impact-med">MEDIUM IMPACT</span>
+      <h3>Invest in Non-English Transcription</h3>
+      <p>14+ languages cited as poor quality. German, Portuguese, French, Hebrew, Dutch, and bilingual meetings are key gaps. Improving these unlocks international market retention.</p>
+      <div class="rec-metric">Addresses: ~18 lost users + broader international retention</div>
+    </div>
+    <div class="rec-card">
+      <span class="rec-impact impact-med">MEDIUM IMPACT</span>
+      <h3>Use Structured Cancellation Survey</h3>
+      <p>~14% of responses are junk (single chars, gibberish). Replace free text with a dropdown of common reasons + optional free text. This will give you cleaner data for future analysis and let you track trends over time.</p>
+      <div class="rec-metric">Improves: data quality for all future churn analysis</div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════ -->
+  <!-- DATA QUALITY NOTE -->
+  <!-- ═══════════════════════════════════════════════ -->
+  <div class="card" style="background:#f8fafc;border:1px dashed var(--border);margin-top:24px">
+    <h2 style="color:var(--muted)">Data Quality Note</h2>
+    <ul style="font-size:13px;color:var(--muted);margin-left:18px;line-height:1.8">
+      <li><strong>~14% junk responses</strong> — single characters, random strings, and empty fields reduce signal quality</li>
+      <li><strong>Multi-language responses</strong> — reasons appear in English, Portuguese, French, German, Spanish, Czech, Vietnamese, Chinese, Thai, Polish, and more. Categorization is best-effort.</li>
+      <li><strong>Duplicate-ish entries</strong> — "too expensive" / "Too expensive" / "TOO EXPENSIVE" / "expensive" are counted separately in the raw data but grouped in analysis</li>
+      <li><strong>Single-day snapshot</strong> — this is March 30, 2026 only. Trends require longitudinal data across multiple days/weeks.</li>
+      <li><strong>"Refund from assist-ff via customer core" (50 count)</strong> — this appears to be a system/internal tag, not a user-written reason. Included in Billing/Refund but may warrant separate treatment.</li>
+    </ul>
+  </div>
+
+  <!-- Export -->
+  <div class="export-bar" style="margin-top:24px">
+    <button class="export-btn" onclick="exportCSV()">Export CSV</button>
+    <button class="export-btn" onclick="exportJSON()">Export JSON</button>
+    <button class="export-btn" onclick="window.print()">Print / PDF</button>
+  </div>
+
+  <!-- Data Table -->
+  <div class="card">
+    <h2>All Responses <span class="badge" id="tableBadge"></span></h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th onclick="sortTable(0)">Reason <span class="arrow">&#9650;&#9660;</span></th>
+            <th onclick="sortTable(1)" style="width:80px">Count <span class="arrow">&#9650;&#9660;</span></th>
+            <th onclick="sortTable(2)" style="width:160px">Category <span class="arrow">&#9650;&#9660;</span></th>
+            <th onclick="sortTable(3)" style="width:120px">Sentiment <span class="arrow">&#9650;&#9660;</span></th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<div class="footer">
+  Built for internal analysis &bull; Data from March 30, 2026 cancellation survey
+</div>
+
+<script>
+// ─── RAW DATA ───
+const rawData = [
+  {reason:"Refund from assist-ff via customer core",count:50,cat:"Billing / Refund",sentiment:"Neutral"},
+  {reason:"too expensive",count:17,cat:"Price",sentiment:"Negative"},
+  {reason:"No longer needed",count:16,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:".",count:15,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"Too expensive",count:12,cat:"Price",sentiment:"Negative"},
+  {reason:"expensive",count:10,cat:"Price",sentiment:"Negative"},
+  {reason:"(empty)",count:9,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"no longer needed",count:8,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"no",count:7,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"-",count:6,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"d",count:6,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"na",count:6,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"...",count:5,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"n",count:5,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"x",count:5,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"Expensive",count:4,cat:"Price",sentiment:"Negative"},
+  {reason:"b",count:4,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"1",count:3,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"No",count:3,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"Not needed",count:3,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"asd",count:3,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"asdf",count:3,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"cancel",count:3,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"no need",count:3,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"123",count:2,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"Because",count:2,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"I dont want to use",count:2,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"N/A",count:2,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"NA",count:2,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"Nothing",count:2,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"Thanks",count:2,cat:"Junk / Non-Answer",sentiment:"Neutral"},
+  {reason:"f",count:2,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"h",count:2,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"i dont want",count:2,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"n/a",count:2,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"not using enough",count:2,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"not using it",count:2,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"I have an other of my company",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"A brilliant app – I'll be back.",count:1,cat:"Other",sentiment:"Positive"},
+  {reason:"Another program we already use does the same job",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Bad estonian",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"CANCERLLOLLLLPLL",count:1,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"COMPLIQUE A UTIISER",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"Can't afford",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Can't afford it right now",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Can't integrate with my OneDrive",count:1,cat:"Integration Issues",sentiment:"Negative"},
+  {reason:"Cancel",count:1,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"Cancelling",count:1,cat:"Junk / Non-Answer",sentiment:"N/A"},
+  {reason:"Cant use it as its restricted in my workplace.",count:1,cat:"Company / Org",sentiment:"Negative"},
+  {reason:"Can't record phone calls on regular number",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Change in position, no longer need notetaker",count:1,cat:"Job / Role Change",sentiment:"Neutral"},
+  {reason:"Change of Mind, will need to discuss this first with the management.",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"Choose to go in a different direction.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Company have a profile to use",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"Company is paying for my account now",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"Company purchasing seats for all employees",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"Cutting Costs",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Did not have time to learn",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"Didn't take the .mov file I have",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Didnt want to buy it",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Difficult to use",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"Do not plan to use",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Don't need anymore",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Don't need it",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Don't need it anymore",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Don't need it.",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Don't need.",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Don't use this enough",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"Don't want.",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Duplicates services in a new software",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Evaluation of other tool in company",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Everyone can see all my transcripts",count:1,cat:"Privacy / Security",sentiment:"Negative"},
+  {reason:"Everything - fireflies failed to record my meeting today - despite me letting it in on my Zoom, the app on my mac does not work, it has become complicated - can use free version of FATHOM to get better notes.",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Everything has become SO expensive, something has to give... Sorry",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Fathom is free.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Fathom/Loom",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Fiquei preocupada com a privacidade e segurança",count:1,cat:"Privacy / Security",sentiment:"Negative"},
+  {reason:"Fireflies no longer provides adequate summaries for our meeting minutes.",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Found cheaper and more efficient system",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Gemini taken",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Google includes this for free now.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Google meet native gemini integration",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Google suite includes a note taker for free",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Got better tool at attractive pricing",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Great features, subscription is too costly.",count:1,cat:"Price",sentiment:"Mixed"},
+  {reason:"Have a note taker in my new CRM/ATS",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Hi, I've just been charged the annual subscription, and this appears to be an error...",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"I actually required enterprise variant for privacy and you only offer the annual.",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"I already use Fathom AI",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"I am a student and it is too expensive for me.",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"I am already paying Gemini with my google account so it makes sense to use it",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"I am not using this service enough to justify the cost.",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"I am using the meeting transcriber that comes with my project management software for free.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"I can't afford this at this time",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"I can't integrate with zoom",count:1,cat:"Integration Issues",sentiment:"Negative"},
+  {reason:"I chose monthly billing and you charged me the whole year...total bs and misleading",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"I did not give you permission to any subscription.",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"I didn't get what I came for",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"I do not need it",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"I do not want to pay",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"I does not work, refund",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"I don't have sufficient need of it to justify the expense",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"I don't like how it transcribes",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"I don't need it",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"I don't use this.",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"I dont like meeting note share publicly",count:1,cat:"Privacy / Security",sentiment:"Negative"},
+  {reason:"I dont understand the features",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"I dont want bot to join",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"I don't want to use this app",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"I feel the pricing needs adjustment.",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"I had finished my work, so I dont need this anymore.",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"I have Ganola free service and that's enough for me $29 a month is overpriced",count:1,cat:"Competitor",sentiment:"Negative"},
+  {reason:"I have another Fireflies AI account",count:1,cat:"Account Mgmt",sentiment:"Neutral"},
+  {reason:"I have one that give me 10 meetings for free every month.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"I have some others app that already do the same thing.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"I haven't been having many meetings lately",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"I havent used it in ages and forgot i was paying for it",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"I just needed the option to delete past conversations",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"I just needed the transcript one time.",count:1,cat:"Just Testing",sentiment:"Neutral"},
+  {reason:"I like the simplicity of granola.ai",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"I loved the integrations...needed feature of being able to ai chat about a current recording on desktop and mobile",count:1,cat:"Product / Transcription",sentiment:"Mixed"},
+  {reason:"I need to use it more offline meeting",count:1,cat:"Product / Transcription",sentiment:"Neutral"},
+  {reason:"I no longer need the services",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"I no longer require the service.",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"I only need it occasionally.",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"I only wanted this to view a client transcript",count:1,cat:"Just Testing",sentiment:"Neutral"},
+  {reason:"I thought I could have the recording with this price, and I cannot.",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"I thought it would bill me monthly not annually. This is too expensive.",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"I use Microsoft now",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"I want a fully professional bot not using your addresses to send meeting minutes to everybody.",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"I was charged for a package I didn't select",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"I was expecting better transcription of meeting",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"I wasn't able to edit the transcript properly.",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"I will no longer be employed by my company",count:1,cat:"Job / Role Change",sentiment:"Neutral"},
+  {reason:"I work with German clients who told me your solution is not safe enough",count:1,cat:"Privacy / Security",sentiment:"Negative"},
+  {reason:"I'm retiring and no longer need the capability",count:1,cat:"Job / Role Change",sentiment:"Neutral"},
+  {reason:"Integration doesn't work, super admin not available",count:1,cat:"Integration Issues",sentiment:"Negative"},
+  {reason:"Integration to Zoom phone not working",count:1,cat:"Integration Issues",sentiment:"Negative"},
+  {reason:"Is more too expensive, thank you",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"It did not record my important meeting",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"It didn't automatically join me on my google meet sometimes",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"It didn't transcribe my recording accurately",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"It took far too long to get started.",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"It's not useful when I want to wrap up the content of some videos.",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"It's not user friendly",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"It's useless for me",count:1,cat:"No Longer Needed",sentiment:"Negative"},
+  {reason:"It's very expensive",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Just don't find myself using it anymore.",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"Just moving to another email address",count:1,cat:"Account Mgmt",sentiment:"Neutral"},
+  {reason:"Just won't work for what I need",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Langage not supported",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Leaving the company",count:1,cat:"Job / Role Change",sentiment:"Neutral"},
+  {reason:"Left the company so don't need it",count:1,cat:"Job / Role Change",sentiment:"Neutral"},
+  {reason:"Manager needs his account as primary",count:1,cat:"Account Mgmt",sentiment:"Neutral"},
+  {reason:"Moved to Fireflies Business Account.",count:1,cat:"Account Mgmt",sentiment:"Neutral"},
+  {reason:"Moving to a different company",count:1,cat:"Job / Role Change",sentiment:"Neutral"},
+  {reason:"My Phone is not able to record a meeting with the quality necessary",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"My budget is getting cut.",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"My language not supported",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Needs more trial time.",count:1,cat:"Just Testing",sentiment:"Neutral"},
+  {reason:"No Longer need this.",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"No desktop app I can actually use either",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"No longer need it, was just testing out",count:1,cat:"Just Testing",sentiment:"Neutral"},
+  {reason:"No longer needed. Privacy concerns",count:1,cat:"Privacy / Security",sentiment:"Negative"},
+  {reason:"No longer using Fireflies here",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"No longer using zoom",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Not compatible with my work computer.",count:1,cat:"Integration Issues",sentiment:"Negative"},
+  {reason:"Not enough usage right now",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"Not in the company budget at this time.",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"Not needed anymore",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Not ready to sign up yet",count:1,cat:"Just Testing",sentiment:"Neutral"},
+  {reason:"Not sure it is needed right now",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"Not using it enough",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"Not what I wanted",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Not what we are looking for",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Not yet ready to fully integrate a tool",count:1,cat:"Just Testing",sentiment:"Neutral"},
+  {reason:"Notion Meeting notes",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Other tools seem to be more user friendly",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"PLAUD",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Poor transcript. Quiet audio.",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Prefer my own notes",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Quite complex to use",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"Really cool and helpful but I can't afford it yet.",count:1,cat:"Price",sentiment:"Mixed"},
+  {reason:"Reducing costs for now due to challenging economy",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Seldom use",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"Sketchy billing practices",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"Summaries are not enough for me.",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Switched to Notion, no agent required on call.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Switched to a different tool that was slightly more accurate",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Switched to another tool",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"TOO EXPENSIVE",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Taking a break",count:1,cat:"Other",sentiment:"Neutral"},
+  {reason:"Temporary pause",count:1,cat:"Other",sentiment:"Neutral"},
+  {reason:"Test only",count:1,cat:"Just Testing",sentiment:"Neutral"},
+  {reason:"Testing",count:1,cat:"Just Testing",sentiment:"Neutral"},
+  {reason:"The files I need to upload are too large for your service.",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"The storage upgrade paywall makes the product essentially unusable",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"The subscription is too expensive.",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"To expensive",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too Expensive",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too expensive for me.",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too expensive for my needs",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too expensive for us right now, maybe later",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too expensive for what it offers",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too expensive for what you get",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too expensive right now",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too expensive.",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too many restrictions on current plan",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Too much tabs, don't know where to start in a rush",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"Trop cher",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Trying to convince my boss to get it.",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"Unable to add multiple calendars",count:1,cat:"Integration Issues",sentiment:"Negative"},
+  {reason:"Unfortunately our company went with a different solution",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"Use another free tool",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Used for university assignment only",count:1,cat:"Just Testing",sentiment:"Neutral"},
+  {reason:"Using Granola AI",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Using other tech for it.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Want free subscription only",count:1,cat:"Price",sentiment:"Neutral"},
+  {reason:"Want to have more affordable one",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Was good to use for a specific project.",count:1,cat:"Just Testing",sentiment:"Positive"},
+  {reason:"We are utilizing Teams as a company",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"We have switched to Gemini notetaker",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"We lost our main customer and have to cut costs",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"We no longer need Fireflies.",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"We're reducing company expenses",count:1,cat:"Price",sentiment:"Neutral"},
+  {reason:"Went with Otter",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Will be using Maestro as supported by business security",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"annonying, expensive, better tools elsewhere",count:1,cat:"Competitor",sentiment:"Negative"},
+  {reason:"business plan",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"can't connect to my calendar and can't get transcription to work",count:1,cat:"Integration Issues",sentiment:"Negative"},
+  {reason:"can't pay anymore",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"company switched platforms",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"doesn't connect to hubspot.",count:1,cat:"Integration Issues",sentiment:"Negative"},
+  {reason:"don't need",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"dont need it anymore",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"dutch doesn't work well",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"eXPENSIVE",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"features are now outdated for what is now free",count:1,cat:"Competitor",sentiment:"Negative"},
+  {reason:"found some free tools that suffice",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"found something I like better",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"gemini",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"gemini is built into our google workspace",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"google gemini works for me",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"got laid off from work",count:1,cat:"Job / Role Change",sentiment:"Negative"},
+  {reason:"i am using poppy now",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"i dont use enough to pay $18 per month",count:1,cat:"Low Usage",sentiment:"Negative"},
+  {reason:"i need on spanish",count:1,cat:"Product / Transcription",sentiment:"Neutral"},
+  {reason:"it was a one off project but may return with more",count:1,cat:"Just Testing",sentiment:"Positive"},
+  {reason:"left the organization",count:1,cat:"Job / Role Change",sentiment:"Neutral"},
+  {reason:"like zoom better",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"my org bought an enterprise license",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"not needed anymore since gemini is doing the job",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"not so accurate",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"not supported by my organisation",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"not useful",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"not using it enough for this price",count:1,cat:"Low Usage",sentiment:"Negative"},
+  {reason:"out of budget",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"outside of our budget",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"role change",count:1,cat:"Job / Role Change",sentiment:"Neutral"},
+  {reason:"slow work and not enough meetings to justify cost",count:1,cat:"Low Usage",sentiment:"Negative"},
+  {reason:"the transcript was not well translated from german/swiss german",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"tldv has what I need for free",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"to expensive",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"too costly",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"too expensive for the value",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"too hard",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"too much a month",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"transcripts worse than otter",count:1,cat:"Competitor",sentiment:"Negative"},
+  {reason:"trop chère",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"used zoom ai + claude as already supported by my company",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"using click up small biz suite now",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"we use monday.com as our main PM platform and they launched a notetaker",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"zoom is cheaper",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"people in my meetings keep getting unsolicited messages from Fireflies",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Switched to google workspace. Fireflies is very good but limited my transcriptions.",count:1,cat:"Competitor",sentiment:"Mixed"},
+  {reason:"$30 is too expensive",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"3rd party no longer allowed at company",count:1,cat:"Company / Org",sentiment:"Negative"},
+  {reason:"Accidentally subscribed. Intent to use trial version only.",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"Already paying for similar product in Gemini",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Better alternatives",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Bilingual meetings are clumsy",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Boss wants to use other platform",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"Can not be used with my zoom account",count:1,cat:"Integration Issues",sentiment:"Negative"},
+  {reason:"Can't afford the subscription",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Chat GPT gives better summaries",count:1,cat:"Competitor",sentiment:"Negative"},
+  {reason:"Chinese transcription is not great",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Company doesn't allow 3rd party notetaking",count:1,cat:"Company / Org",sentiment:"Negative"},
+  {reason:"Company is going in a different direction",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"Company offering new app",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"Customers don't want you to use it",count:1,cat:"Company / Org",sentiment:"Negative"},
+  {reason:"Danish transcription sucked",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Did not effectively use",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"Did not work on the zoom call",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Didn't worked for me",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Difficult to follow summaries",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Difficult to use and also expensive!!",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"Dont understand how to use",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"Duplicative, didn't mean to purchase",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"Dutch videos are not transcribed",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Exploring other solutions. Bot joining meetings is a downside.",count:1,cat:"Competitor",sentiment:"Negative"},
+  {reason:"Far too much money, didn't think I signed up to Business",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"Found a more cost effective offering",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Going to Otter",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Going to evaluate another platform.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Going with Granola",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Google Meet Gemini",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Google has it built into our workplace",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Google provides a free tool",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Hard to integrate, doesn't do more than other free versions do.",count:1,cat:"Integration Issues",sentiment:"Negative"},
+  {reason:"Hard to manage, I never was able to use it",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"Horrible performance for Czech transcription",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"I already tried to cancel 3 days ago.",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"I bought Plaud Pro.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"I can't delete meetings in bulk",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"I decided to use another tool",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"I do not like the bot on my meetings. I want it to be confidential",count:1,cat:"Privacy / Security",sentiment:"Negative"},
+  {reason:"I do not want a notetaker that joins meetings.",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"I don't have money",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"I don't need it after a year",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"I don't need the business plan",count:1,cat:"Billing / Refund",sentiment:"Neutral"},
+  {reason:"I don't use it enough",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"I don't use it to much and transcription quality is poor for Ukrainian slang",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"I don't want to subscribe and the fee has just been deducted",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"I find gemini note takes better",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"I find that I'm not using this as much as the price would justify.",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"I finished the projects that needed me in meetings",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"I found a free alternative",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"I found it hard to navigate",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"I got it to help with a specific thing and don't need it anymore.",count:1,cat:"Just Testing",sentiment:"Neutral"},
+  {reason:"I have Teams note taker normally but just needed this for 2 days",count:1,cat:"Just Testing",sentiment:"Neutral"},
+  {reason:"I have already adjusted join settings but my calendar got out of sync",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"I intended to start and use the free version",count:1,cat:"Price",sentiment:"Neutral"},
+  {reason:"I meant to add this to my work account, not my personal account.",count:1,cat:"Account Mgmt",sentiment:"Neutral"},
+  {reason:"I no longer have online meetings",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"I no longer need this",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"I only need this from time to time",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"I only signed up to receive a recording of a Zoom meeting from a colleague",count:1,cat:"Just Testing",sentiment:"Neutral"},
+  {reason:"I thought this supported phone calls",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"I totally forgot to cancel my subscription.",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"I wanted live captions",count:1,cat:"Product / Transcription",sentiment:"Neutral"},
+  {reason:"I wanted the personal account not the business",count:1,cat:"Billing / Refund",sentiment:"Neutral"},
+  {reason:"I wanted to try it but am not using it enough to warrant the price",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"I was trying it out. Not ready to commit at this point",count:1,cat:"Just Testing",sentiment:"Neutral"},
+  {reason:"I'm leaving the Company and my Team will not use the Service.",count:1,cat:"Job / Role Change",sentiment:"Neutral"},
+  {reason:"I'm on a budget",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"I'm on leave",count:1,cat:"Other",sentiment:"Neutral"},
+  {reason:"I'm retiring from the organization",count:1,cat:"Job / Role Change",sentiment:"Neutral"},
+  {reason:"Impossible to manage 2 calendars",count:1,cat:"Integration Issues",sentiment:"Negative"},
+  {reason:"It is too expensive",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"It is too expensive, and I don't use it frequent enough",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"It is too expensive, as we are a small startup",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"It is very expensive",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"It was expensive - as I use this very rarely.",count:1,cat:"Low Usage",sentiment:"Negative"},
+  {reason:"It was really good, but I don't use it a lot",count:1,cat:"Low Usage",sentiment:"Mixed"},
+  {reason:"It's not connecting to my meeting",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"It's too expensive. I was just doing a trial.",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Its too expensive, I only use it 3-4 times a month",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Leaving the job.",count:1,cat:"Job / Role Change",sentiment:"Neutral"},
+  {reason:"Looking for something more user-friendly",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"Loom",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Most common use-case is bilingual but transcription did not detect accurately",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Moving to tl;dv.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Multiple email syncing",count:1,cat:"Integration Issues",sentiment:"Neutral"},
+  {reason:"Needed the transcript from a call but I rarely use this service",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"Never used it. Hard to cancel.",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"No longer need it but it was good",count:1,cat:"No Longer Needed",sentiment:"Positive"},
+  {reason:"No longer need this for our organization.",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"No longer required",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"No money now",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Not Required.",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Not a service for me.",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Not allowed to install",count:1,cat:"Company / Org",sentiment:"Negative"},
+  {reason:"Not appropriate for my line of work",count:1,cat:"Product / Transcription",sentiment:"Neutral"},
+  {reason:"Not approved by the Security team.",count:1,cat:"Company / Org",sentiment:"Negative"},
+  {reason:"Not good enough in Catalan language.",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Not needed as expected",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Not willing to pay for transcripts at this time.",count:1,cat:"Price",sentiment:"Neutral"},
+  {reason:"Not working for company any longer",count:1,cat:"Job / Role Change",sentiment:"Neutral"},
+  {reason:"Nothing wrong, we love the app, we're just cutting some costs.",count:1,cat:"Price",sentiment:"Positive"},
+  {reason:"Our team has switched to PLAUD AI",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Poor transcript and price too high",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Poor transcript in Croatian",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Poor transcript in regional languages",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Project finished",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Project wrapped up.",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Resigned from position",count:1,cat:"Job / Role Change",sentiment:"Neutral"},
+  {reason:"Should have been country specific pricing model, for IN $2000 INR is a lot",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Sticking with existing tool.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Summaries were not inline with what was being shown on screen",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"TEAMS",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Testing Copilot business",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Testing others tools before decide",count:1,cat:"Just Testing",sentiment:"Neutral"},
+  {reason:"The project is completed",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"This did not join my meetings.",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"This isn't in the budget to continue.",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too complex for our small team",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"Too expensive & didn't like how the bot would be in the meeting too",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too expensive and UI with other providers is better",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too expensive for me",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too expensive for me at the moment.",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too expensive for the use I do",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too expensive for what I need",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Too much spam and no silent background note taker like granola",count:1,cat:"Competitor",sentiment:"Negative"},
+  {reason:"Trying others before making a decision",count:1,cat:"Just Testing",sentiment:"Neutral"},
+  {reason:"Uni prohibits it by not allowing recording to be downloaded",count:1,cat:"Company / Org",sentiment:"Negative"},
+  {reason:"Unless I am taking a call on speaker phone, I am not able to use the app.",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Used Granola",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Using Co-Pilot",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Using a different account",count:1,cat:"Account Mgmt",sentiment:"Neutral"},
+  {reason:"Using another tool.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Very expensive and notes or meeting summaries are better on other products.",count:1,cat:"Competitor",sentiment:"Negative"},
+  {reason:"Very expensive for Brazilians",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Vietnamese capturing not good",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"Want to check free version first.",count:1,cat:"Price",sentiment:"Neutral"},
+  {reason:"We are a Google Workspace account holder and use Gemini for all GMeets.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"We've found similar services for cheaper",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Why is this not under billing? Sketchy",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"Zoom is providing a lot of the same functionality.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"a bit too expensive",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"better alternatives",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"business closed",count:1,cat:"Other",sentiment:"Neutral"},
+  {reason:"can no longer access fireflies at work",count:1,cat:"Company / Org",sentiment:"Negative"},
+  {reason:"cannot afford",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"changing companies",count:1,cat:"Job / Role Change",sentiment:"Neutral"},
+  {reason:"closing business",count:1,cat:"Other",sentiment:"Neutral"},
+  {reason:"company fully switched platforms",count:1,cat:"Company / Org",sentiment:"Neutral"},
+  {reason:"cost",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"difficult to use",count:2,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"didn't work",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"didnt like it",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"didnt work",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"don't use it",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"dont need",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"financial issue",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"forgot to cancel on time",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"hebrew not as good as expected",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"i can't pay",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"i don't need it",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"i don't need it right now",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"i dont have the budget",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"i just did trial and am using lindy",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"it's just too expensive",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"its a bit over priced and ai tokens to ask questions on meeting summaries is concerning",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"i'm a student with no money",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"just don't need it anymore",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"just not needed any more",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"made our own",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"not enough meetings",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"not interested in a bot joining my calls",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"not joining meetings",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"not useful across accounts",count:1,cat:"Integration Issues",sentiment:"Negative"},
+  {reason:"not useful, forgot I was paying for it",count:1,cat:"Low Usage",sentiment:"Negative"},
+  {reason:"on top of that you once tried to bill me and removed that transaction - dark pattern",count:1,cat:"Billing / Refund",sentiment:"Negative"},
+  {reason:"pricy",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"program not approved by compliance department",count:1,cat:"Company / Org",sentiment:"Negative"},
+  {reason:"should be under $5",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"summaries in french are not top notch",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"swedish",count:1,cat:"Product / Transcription",sentiment:"Neutral"},
+  {reason:"test",count:1,cat:"Just Testing",sentiment:"N/A"},
+  {reason:"test run. will order a paid subscription via work account",count:1,cat:"Just Testing",sentiment:"Positive"},
+  {reason:"to expensive for now",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"too complicated",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"too expensive and not a priority for me right now",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"too expensive and unclear how to use",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"too expensive dont use it",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"too expensive for how little I use it",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"too expensive for me",count:2,cat:"Price",sentiment:"Negative"},
+  {reason:"too expensive!!!",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"too many mails",count:1,cat:"Product / Transcription",sentiment:"Negative"},
+  {reason:"using teams and zoom transcription",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"want it for free",count:1,cat:"Price",sentiment:"Neutral"},
+  {reason:"we use Zoom to transcribe zoom meetings.",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"we will use different tool",count:1,cat:"Competitor",sentiment:"Neutral"},
+  {reason:"Price",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Very expensive",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"$",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"More expensive",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"THIS IS DAMN EXPENSIVE",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"way too hard to remove the past files",count:1,cat:"Difficult to Use",sentiment:"Negative"},
+  {reason:"disingenuous google listing 'Fathom alternative'",count:1,cat:"Competitor",sentiment:"Negative"},
+  {reason:"No longer needed.",count:2,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Dont use it",count:1,cat:"Low Usage",sentiment:"Neutral"},
+  {reason:"I just want to cancel",count:1,cat:"Junk / Non-Answer",sentiment:"Neutral"},
+  {reason:"no thanks",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"not interested",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"not allowed according to company regulations",count:1,cat:"Company / Org",sentiment:"Negative"},
+  {reason:"pregnancy",count:1,cat:"Other",sentiment:"Neutral"},
+  {reason:"Caro",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"Custo",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"THIS IS DAMN EXPENSIVE",count:1,cat:"Price",sentiment:"Negative"},
+  {reason:"No longer need it",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Don't need",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+  {reason:"Dont need it anymore",count:1,cat:"No Longer Needed",sentiment:"Neutral"},
+];
+
+// ─── CATEGORIES ───
+const CAT_META = {
+  "Price":                {color:"#ef4444", tagClass:"tag-price"},
+  "No Longer Needed":     {color:"#3b82f6", tagClass:"tag-needed"},
+  "Junk / Non-Answer":    {color:"#9ca3af", tagClass:"tag-junk"},
+  "Competitor":           {color:"#f59e0b", tagClass:"tag-competitor"},
+  "Low Usage":            {color:"#6366f1", tagClass:"tag-needed"},
+  "Company / Org":        {color:"#22c55e", tagClass:"tag-company"},
+  "Billing / Refund":     {color:"#eab308", tagClass:"tag-billing"},
+  "Product / Transcription":{color:"#8b5cf6", tagClass:"tag-product"},
+  "Difficult to Use":     {color:"#ec4899", tagClass:"tag-product"},
+  "Job / Role Change":    {color:"#14b8a6", tagClass:"tag-other"},
+  "Integration Issues":   {color:"#0ea5e9", tagClass:"tag-other"},
+  "Just Testing":         {color:"#a3a3a3", tagClass:"tag-junk"},
+  "Privacy / Security":   {color:"#dc2626", tagClass:"tag-price"},
+  "Account Mgmt":         {color:"#64748b", tagClass:"tag-other"},
+  "Other":                {color:"#78716c", tagClass:"tag-other"},
+};
+
+const COMPETITORS = [
+  {name:"Google Gemini", count:12, color:"#4285F4"},
+  {name:"Granola AI", count:6, color:"#22c55e"},
+  {name:"Fathom", count:5, color:"#8b5cf6"},
+  {name:"PLAUD", count:4, color:"#f59e0b"},
+  {name:"Otter", count:3, color:"#ec4899"},
+  {name:"Zoom AI", count:3, color:"#3b82f6"},
+  {name:"Copilot/Teams", count:3, color:"#0ea5e9"},
+  {name:"Notion", count:2, color:"#1a1a2e"},
+  {name:"tl;dv / Lindy", count:3, color:"#14b8a6"},
+  {name:"Monday / ClickUp", count:2, color:"#e67e22"},
+];
+
+// ─── STATE ───
+let activeCategory = null;
+let searchTerm = "";
+let sortCol = 1;
+let sortAsc = false;
+
+function getFiltered() {
+  return rawData.filter(d => {
+    if (activeCategory && d.cat !== activeCategory) return false;
+    if (searchTerm && !d.reason.toLowerCase().includes(searchTerm.toLowerCase())) return false;
+    return true;
+  });
+}
+
+// ─── AGGREGATE ───
+function aggregate(data) {
+  const cats = {};
+  data.forEach(d => { cats[d.cat] = (cats[d.cat] || 0) + d.count; });
+  return cats;
+}
+
+// ─── KPIs ───
+function renderKPIs() {
+  const all = aggregate(rawData);
+  const totalResponses = Object.values(all).reduce((a,b)=>a+b,0);
+  const kpiData = [
+    {label:"Total Responses", value: totalResponses, sub:"March 30, 2026", cat: null, color:"var(--accent)"},
+    {label:"Price Related", value: all["Price"]||0, sub: ((all["Price"]||0)/totalResponses*100).toFixed(0)+"%", cat:"Price", color:"#ef4444"},
+    {label:"No Longer Needed", value: all["No Longer Needed"]||0, sub: ((all["No Longer Needed"]||0)/totalResponses*100).toFixed(0)+"%", cat:"No Longer Needed", color:"#3b82f6"},
+    {label:"Competitor Switch", value: all["Competitor"]||0, sub: ((all["Competitor"]||0)/totalResponses*100).toFixed(0)+"%", cat:"Competitor", color:"#f59e0b"},
+    {label:"Product Issues", value: (all["Product / Transcription"]||0)+(all["Difficult to Use"]||0), sub: (((all["Product / Transcription"]||0)+(all["Difficult to Use"]||0))/totalResponses*100).toFixed(0)+"%", cat:null, color:"#8b5cf6"},
+    {label:"Junk / No Answer", value: all["Junk / Non-Answer"]||0, sub: ((all["Junk / Non-Answer"]||0)/totalResponses*100).toFixed(0)+"%", cat:"Junk / Non-Answer", color:"#9ca3af"},
+    {label:"Low Usage", value: all["Low Usage"]||0, sub: ((all["Low Usage"]||0)/totalResponses*100).toFixed(0)+"%", cat:"Low Usage", color:"#6366f1"},
+  ];
+  const el = document.getElementById("kpis");
+  el.innerHTML = kpiData.map(k => `
+    <div class="kpi ${activeCategory===k.cat&&k.cat?'active':''}" onclick="${k.cat?`toggleCategory('${k.cat}')`:''}" style="cursor:${k.cat?'pointer':'default'}">
+      <div class="label">${k.label}</div>
+      <div class="value" style="color:${k.color}">${k.value}</div>
+      <div class="sub">${k.sub}</div>
+    </div>`).join("");
+}
+
+function toggleCategory(cat) {
+  activeCategory = activeCategory === cat ? null : cat;
+  render();
+}
+
+function clearFilters() {
+  activeCategory = null;
+  searchTerm = "";
+  document.getElementById("searchBox").value = "";
+  render();
+}
+
+// ─── BAR CHART ───
+let barChartInstance = null;
+function renderBarChart() {
+  const data = getFiltered();
+  const cats = aggregate(data);
+  const sorted = Object.entries(cats).sort((a,b) => b[1]-a[1]);
+  const labels = sorted.map(e=>e[0]);
+  const values = sorted.map(e=>e[1]);
+  const colors = labels.map(l => (CAT_META[l]||{color:"#999"}).color);
+
+  if (barChartInstance) barChartInstance.destroy();
+  barChartInstance = new Chart(document.getElementById("barChart"), {
+    type:"bar",
+    data: { labels, datasets:[{data:values, backgroundColor:colors, borderRadius:4}] },
+    options: {
+      indexAxis:"y", responsive:true, maintainAspectRatio:false,
+      onClick: (e, elements) => {
+        if (elements.length) {
+          const cat = labels[elements[0].index];
+          toggleCategory(cat);
+        }
+      },
+      plugins: { legend:{display:false}, title:{display:false} },
+      scales: { x:{grid:{display:false}}, y:{grid:{display:false}} }
+    }
+  });
+  document.getElementById("chartBadge").textContent = activeCategory || "all";
+}
+
+// ─── DOUGHNUT ───
+let doughnutInstance = null;
+function renderDoughnut() {
+  const data = getFiltered();
+  const cats = aggregate(data);
+  // Group into themes
+  const themes = {
+    "Price / Budget": (cats["Price"]||0),
+    "Not Needed / Low Usage": (cats["No Longer Needed"]||0) + (cats["Low Usage"]||0),
+    "Junk / No Answer": (cats["Junk / Non-Answer"]||0),
+    "Competitor Switch": (cats["Competitor"]||0),
+    "Product / UX": (cats["Product / Transcription"]||0) + (cats["Difficult to Use"]||0) + (cats["Integration Issues"]||0),
+    "Company / Org": (cats["Company / Org"]||0),
+    "Billing / Trial": (cats["Billing / Refund"]||0) + (cats["Just Testing"]||0),
+    "Other": (cats["Job / Role Change"]||0) + (cats["Privacy / Security"]||0) + (cats["Account Mgmt"]||0) + (cats["Other"]||0),
+  };
+  const labels = Object.keys(themes).filter(k=>themes[k]>0);
+  const values = labels.map(l=>themes[l]);
+  const colors = ["#ef4444","#3b82f6","#9ca3af","#f59e0b","#8b5cf6","#22c55e","#eab308","#14b8a6"];
+
+  if (doughnutInstance) doughnutInstance.destroy();
+  doughnutInstance = new Chart(document.getElementById("doughnutChart"), {
+    type:"doughnut",
+    data: { labels, datasets:[{data:values, backgroundColor:colors, borderWidth:2, borderColor:"#fff"}] },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins: { legend:{position:"bottom", labels:{font:{size:11}, padding:10}} }
+    }
+  });
+}
+
+// ─── COMPETITORS ───
+function renderCompetitors() {
+  const max = COMPETITORS[0].count;
+  document.getElementById("compBars").innerHTML = COMPETITORS.map(c => `
+    <div class="comp-row">
+      <span class="comp-name">${c.name}</span>
+      <div class="comp-bar-bg"><div class="comp-bar-fill" style="width:${c.count/max*100}%;background:${c.color}">${c.count}</div></div>
+    </div>`).join("");
+}
+
+// ─── TABLE ───
+function renderTable() {
+  const data = getFiltered();
+  // sort
+  data.sort((a,b) => {
+    let va, vb;
+    if (sortCol===0) { va=a.reason.toLowerCase(); vb=b.reason.toLowerCase(); }
+    else if (sortCol===1) { va=a.count; vb=b.count; }
+    else if (sortCol===2) { va=a.cat; vb=b.cat; }
+    else { va=a.sentiment; vb=b.sentiment; }
+    if (va<vb) return sortAsc?-1:1;
+    if (va>vb) return sortAsc?1:-1;
+    return 0;
+  });
+
+  const totalCount = data.reduce((s,d)=>s+d.count, 0);
+  document.getElementById("tableBadge").textContent = `${data.length} rows · ${totalCount} responses`;
+  document.getElementById("resultCount").textContent = activeCategory||searchTerm ? `Showing ${totalCount} of ${rawData.reduce((s,d)=>s+d.count,0)} responses` : "";
+  document.getElementById("clearBtn").style.display = (activeCategory||searchTerm) ? "inline-block" : "none";
+
+  const tbody = document.getElementById("tableBody");
+  tbody.innerHTML = data.map(d => {
+    const meta = CAT_META[d.cat] || {tagClass:"tag-other"};
+    const sentColor = d.sentiment==="Negative"?"#ef4444":d.sentiment==="Positive"?"#22c55e":d.sentiment==="Mixed"?"#f59e0b":"#9ca3af";
+    const highlighted = searchTerm ? d.reason.replace(new RegExp(`(${searchTerm.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')})`,'gi'), '<mark style="background:#fef08a;padding:1px 2px;border-radius:2px">$1</mark>') : d.reason;
+    return `<tr>
+      <td>${highlighted}</td>
+      <td style="font-weight:700;text-align:center">${d.count}</td>
+      <td><span class="tag ${meta.tagClass}">${d.cat}</span></td>
+      <td style="color:${sentColor};font-weight:600;font-size:12px">${d.sentiment}</td>
+    </tr>`;
+  }).join("");
+}
+
+function sortTable(col) {
+  if (sortCol===col) sortAsc=!sortAsc;
+  else { sortCol=col; sortAsc=col===0; }
+  renderTable();
+}
+
+// ─── SEARCH ───
+document.getElementById("searchBox").addEventListener("input", e => {
+  searchTerm = e.target.value;
+  render();
+});
+
+// ─── EXPORT ───
+function exportCSV() {
+  const data = getFiltered();
+  const rows = [["Reason","Count","Category","Sentiment"]];
+  data.forEach(d => rows.push([`"${d.reason.replace(/"/g,'""')}"`, d.count, d.cat, d.sentiment]));
+  const csv = rows.map(r=>r.join(",")).join("\n");
+  download(csv, "cancellation_reasons.csv", "text/csv");
+}
+function exportJSON() {
+  const data = getFiltered();
+  download(JSON.stringify(data,null,2), "cancellation_reasons.json", "application/json");
+}
+function download(content, filename, type) {
+  const blob = new Blob([content], {type});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+}
+
+// ─── SENTIMENT BAR + CHART ───
+let sentChartInstance = null;
+function renderSentiment() {
+  const sentCounts = {Negative:0, Neutral:0, Positive:0, Mixed:0, "N/A":0};
+  rawData.forEach(d => { sentCounts[d.sentiment] = (sentCounts[d.sentiment]||0) + d.count; });
+  const total = Object.values(sentCounts).reduce((a,b)=>a+b,0);
+
+  // Stacked bar
+  const el = document.getElementById("sentBar");
+  el.innerHTML = `<div class="sent-bar">
+    <div class="sent-segment" style="width:${sentCounts.Negative/total*100}%;background:#ef4444">${(sentCounts.Negative/total*100).toFixed(0)}% Neg</div>
+    <div class="sent-segment" style="width:${sentCounts.Neutral/total*100}%;background:#9ca3af">${(sentCounts.Neutral/total*100).toFixed(0)}% Neutral</div>
+    <div class="sent-segment" style="width:${(sentCounts.Positive+sentCounts.Mixed)/total*100}%;background:#22c55e">${((sentCounts.Positive+sentCounts.Mixed)/total*100).toFixed(0)}% Pos/Mix</div>
+    <div class="sent-segment" style="width:${sentCounts["N/A"]/total*100}%;background:#d1d5db">${(sentCounts["N/A"]/total*100).toFixed(0)}% N/A</div>
+  </div>
+  <p style="font-size:12px;color:var(--muted);margin-top:6px"><strong>${sentCounts.Negative}</strong> negative, <strong>${sentCounts.Neutral}</strong> neutral, <strong>${sentCounts.Positive+sentCounts.Mixed}</strong> positive/mixed, <strong>${sentCounts["N/A"]}</strong> N/A</p>`;
+
+  // Sentiment by category chart
+  const cats = Object.keys(CAT_META);
+  const negByCat = {};
+  rawData.forEach(d => { if (d.sentiment==="Negative") negByCat[d.cat] = (negByCat[d.cat]||0) + d.count; });
+  const sorted = cats.filter(c=>negByCat[c]).sort((a,b)=>(negByCat[b]||0)-(negByCat[a]||0));
+
+  if (sentChartInstance) sentChartInstance.destroy();
+  sentChartInstance = new Chart(document.getElementById("sentChart"), {
+    type: "bar",
+    data: {
+      labels: sorted,
+      datasets: [{
+        label: "Negative responses",
+        data: sorted.map(c => negByCat[c]||0),
+        backgroundColor: sorted.map(c => (CAT_META[c]||{color:"#999"}).color),
+        borderRadius: 4
+      }]
+    },
+    options: {
+      indexAxis: "y", responsive: true, maintainAspectRatio: false,
+      plugins: { legend:{display:false}, title:{display:true, text:"Negative Sentiment by Category", font:{size:13}} },
+      scales: { x:{grid:{display:false}}, y:{grid:{display:false}, ticks:{font:{size:10}}} }
+    }
+  });
+}
+
+// ─── COMPETITOR TYPE CHART ───
+let compTypeChartInstance = null;
+function renderCompTypeChart() {
+  if (compTypeChartInstance) compTypeChartInstance.destroy();
+  compTypeChartInstance = new Chart(document.getElementById("compTypeChart"), {
+    type: "bar",
+    data: {
+      labels: ["Platform Bundled\n(free with existing tool)", "Direct Competitors\n(standalone products)", "Built In-House"],
+      datasets: [{
+        label: "Mentions",
+        data: [21, 22, 2],
+        backgroundColor: ["#3b82f6", "#f59e0b", "#22c55e"],
+        borderRadius: 6,
+        barThickness: 40
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: {display: false},
+        title: {display: true, text: "Where Are Users Going?", font: {size: 14}}
+      },
+      scales: {
+        y: {title:{display:true, text:"# of mentions"}, grid:{display:false}},
+        x: {grid:{display:false}}
+      }
+    }
+  });
+}
+
+// ─── LANGUAGE GRID ───
+function renderLangGrid() {
+  const langs = [
+    {name:"German", mentions:3, flag:"DE"}, {name:"Portuguese", mentions:3, flag:"BR/PT"},
+    {name:"French", mentions:3, flag:"FR"}, {name:"Hebrew", mentions:2, flag:"IL"},
+    {name:"Dutch", mentions:2, flag:"NL"}, {name:"Czech", mentions:1, flag:"CZ"},
+    {name:"Croatian", mentions:1, flag:"HR"}, {name:"Vietnamese", mentions:1, flag:"VN"},
+    {name:"Chinese", mentions:1, flag:"CN"}, {name:"Catalan", mentions:1, flag:"ES-CT"},
+    {name:"Estonian", mentions:1, flag:"EE"}, {name:"Danish", mentions:1, flag:"DK"},
+    {name:"Swedish", mentions:1, flag:"SE"}, {name:"Ukrainian", mentions:1, flag:"UA"},
+    {name:"Spanish", mentions:1, flag:"ES"}, {name:"Japanese", mentions:1, flag:"JP"},
+  ];
+  document.getElementById("langGrid").innerHTML = langs.map(l =>
+    `<div class="lang-chip"><div class="lang-name">${l.flag} ${l.name}</div><div class="lang-mentions">${l.mentions} complaint${l.mentions>1?'s':''}</div></div>`
+  ).join("");
+}
+
+// ─── RENDER ALL ───
+function render() {
+  renderKPIs();
+  renderBarChart();
+  renderDoughnut();
+  renderCompetitors();
+  renderSentiment();
+  renderCompTypeChart();
+  renderLangGrid();
+  renderTable();
+}
+
+render();
+</script>
+</body>
+</html>
